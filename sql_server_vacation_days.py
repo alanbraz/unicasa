@@ -33,6 +33,10 @@ class Tools:
             "email",
             description="Column in the view that stores the employee email.",
         )
+        contract_number_column: str = Field(
+            "contract_number",
+            description="Column in the view that stores the employee contract number.",
+        )
         remaining_days_column: str = Field(
             "remaining_vacation_days",
             description="Column in the view that stores remaining vacation days.",
@@ -83,14 +87,23 @@ class Tools:
 
         return None
 
-    async def get_my_remaining_vacation_days(
-        self, __user__: Optional[dict] = None
+    async def get_remaining_vacation_days(
+        self,
+        contract_number: Optional[str] = None,
+        __user__: Optional[dict] = None,
     ) -> str:
         """
-        Gets the remaining vacation days for the currently logged-in Open WebUI user.
+        Gets remaining vacation days. If contract_number is provided, searches by
+        contract number; otherwise searches by the currently logged-in user's email.
+
+        :param contract_number: Optional employee contract number to search for.
         """
         email = self._get_user_email(__user__)
-        if not email:
+        normalized_contract_number = (
+            str(contract_number).strip() if contract_number else ""
+        )
+
+        if not normalized_contract_number and not email:
             return "I could not identify the logged-in user's email address."
 
         try:
@@ -101,6 +114,9 @@ class Tools:
 
             view_name = self._quote_identifier(self.valves.view_name)
             email_column = self._quote_identifier(self.valves.email_column)
+            contract_number_column = self._quote_identifier(
+                self.valves.contract_number_column
+            )
             remaining_days_column = self._quote_identifier(
                 self.valves.remaining_days_column
             )
@@ -112,11 +128,22 @@ class Tools:
                 )
                 select_columns.append(f"{employee_name_column} AS employee_name")
 
-            query = f"""
-                SELECT TOP 1 {", ".join(select_columns)}
-                FROM {view_name}
-                WHERE LOWER({email_column}) = LOWER(%s)
-            """
+            if normalized_contract_number:
+                query = f"""
+                    SELECT TOP 1 {", ".join(select_columns)}
+                    FROM {view_name}
+                    WHERE {contract_number_column} = %s
+                """
+                query_param = normalized_contract_number
+                lookup_description = f"contract number {normalized_contract_number}"
+            else:
+                query = f"""
+                    SELECT TOP 1 {", ".join(select_columns)}
+                    FROM {view_name}
+                    WHERE LOWER({email_column}) = LOWER(%s)
+                """
+                query_param = email
+                lookup_description = email
 
             with pymssql.connect(
                 server=server,
@@ -129,21 +156,18 @@ class Tools:
                 as_dict=True,
             ) as connection:
                 with connection.cursor() as cursor:
-                    cursor.execute(query, (email,))
+                    cursor.execute(query, (query_param,))
                     row = cursor.fetchone()
 
             if not row:
-                return f"No vacation balance was found for {email}."
+                return f"No vacation balance was found for {lookup_description}."
 
             remaining_days = self._format_value(row["remaining_days"])
             employee_name = row.get("employee_name")
             if employee_name:
-                return (
-                    f"{employee_name} ({email}) has {remaining_days} remaining "
-                    "vacation day(s)."
-                )
+                return f"{employee_name} has {remaining_days} remaining vacation day(s)."
 
-            return f"{email} has {remaining_days} remaining vacation day(s)."
+            return f"{lookup_description} has {remaining_days} remaining vacation day(s)."
 
         except ValueError as error:
             return f"Configuration error: {error}"
