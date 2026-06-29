@@ -1,0 +1,18 @@
+services:
+  open-webui-1:
+    image: ghcr.io/open-webui/open-webui:main-slim
+    volumes:
+      - ./open-webui-data2:/app/backend/data
+    ports:
+      - ${OPEN_WEBUI_PORT-3003}:8080
+    environment:
+      - PIP_PACKAGES=pymssql
+      - OLLAMA_BASE_URL=http://host.docker.internal:11434/
+      - WEBUI_SECRET_KEY=mudar123 # Gere uma chave segura para produção
+      - WEBUI_AUTH=True  # Desativa a autenticação
+    restart: unless-stopped
+    extra_hosts:
+      - host.docker.internal:host-gateway
+
+volumes:
+  open-webui: {}
